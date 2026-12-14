@@ -200,13 +200,76 @@
             <button type="button" class="btn secondary small" id="wk-today">This week</button>
             <button type="button" class="btn secondary small" id="wk-next">Next week &rarr;</button>
             <button type="button" class="btn secondary small" id="btn-reset-moves" hidden>Undo my changes</button>
-            <button type="button" class="btn small" id="btn-ics">Add to my calendar (.ics)</button>
+            <button type="button" class="btn small" id="btn-to-sync">Put it on my phone &darr;</button>
           </div>
         </div>
         <p class="drag-tip"><strong>Tip:</strong> Don't like a time? Drag any study session to a different time or day, or drag its bottom edge to make it longer or shorter. Changed sessions stay the way you set them. Stretch a session longer and the extra sessions it replaces disappear, so your total study hours still add up.</p>
         <p class="drag-msg" id="drag-msg" role="status" aria-live="polite"></p>
         <div class="legend" id="legend"></div>
         <div class="cal-scroll"><div class="calendar" id="calendar"></div></div>
+
+        <!-- Sync to personal calendars -->
+        <section class="sync" id="sync">
+          <h2>Put My Plan on My Phone</h2>
+          <p class="sync-intro">Send your study sessions and exams to the calendar you already use. They'll appear on your phone, laptop and anywhere else that calendar is signed in.</p>
+
+          <div class="sync-options">
+            <label><input type="checkbox" id="ics-study" checked> Study sessions</label>
+            <label><input type="checkbox" id="ics-exams" checked> Exams</label>
+            <label><input type="checkbox" id="ics-alarms" checked> Reminders (15 min before each session, 1 day before each exam)</label>
+          </div>
+          <p class="sync-count" id="sync-count"></p>
+
+          <div class="sync-cards">
+            <article class="sync-card" id="card-apple">
+              <h3>iPhone Calendar</h3>
+              <ol>
+                <li>Open this page in <strong>Safari on your iPhone</strong>.</li>
+                <li>Tap the button below, then tap <strong>Add All</strong>.</li>
+                <li>Choose which calendar to add them to. Done!</li>
+              </ol>
+              <p class="sync-note">On a Mac, the same button opens the plan in the Calendar app. If iCloud Calendar is on, it shows up on your iPhone too.</p>
+              <button type="button" class="btn" id="btn-apple">Add to Apple Calendar</button>
+            </article>
+
+            <article class="sync-card" id="card-google">
+              <h3>Google Calendar</h3>
+              <ol>
+                <li>On a computer, tap <strong>Download plan</strong>.</li>
+                <li>Tap <strong>Open Google import</strong>, choose the <em>study-plan.ics</em> file, pick a calendar and click <strong>Import</strong>.</li>
+                <li>Everything syncs to the Google Calendar app on your phone automatically.</li>
+              </ol>
+              <p class="sync-note">On a phone, use the one-tap links under &ldquo;Add sessions one at a time&rdquo; below. Google only imports whole files on a computer.</p>
+              <div class="sync-btns">
+                <button type="button" class="btn" id="btn-google-dl">Download plan</button>
+                <a class="btn secondary" href="https://calendar.google.com/calendar/r/settings/export" target="_blank" rel="noopener">Open Google import</a>
+              </div>
+            </article>
+
+            <article class="sync-card" id="card-outlook">
+              <h3>Outlook &amp; Teams</h3>
+              <ol>
+                <li>Tap <strong>Download plan</strong>.</li>
+                <li>Open Outlook's import page for your account type, choose <strong>Upload from file</strong>, select <em>study-plan.ics</em> and import.</li>
+                <li>Your plan shows up in Outlook, the Teams calendar and the Outlook app on your phone.</li>
+              </ol>
+              <p class="sync-note">School (Gonzaga) and work accounts use the school/work link. Outlook.com and Hotmail use the personal link. In the Outlook desktop app, you can also just double-click the file.</p>
+              <div class="sync-btns">
+                <button type="button" class="btn" id="btn-outlook-dl">Download plan</button>
+                <a class="btn secondary" href="https://outlook.office.com/calendar/addcalendar" target="_blank" rel="noopener">Open Outlook import (school / work)</a>
+                <a class="btn secondary" href="https://outlook.live.com/calendar/0/addcalendar" target="_blank" rel="noopener">Open Outlook import (personal)</a>
+              </div>
+            </article>
+          </div>
+
+          <details class="one-by-one">
+            <summary>Add sessions one at a time (works on any phone)</summary>
+            <p class="sync-note">Each link opens Google Calendar or Outlook with the session already filled in. Just tap Save.</p>
+            <ul id="event-links"></ul>
+          </details>
+
+          <p class="sync-note"><strong>Changed your plan?</strong> Your calendar app doesn't update on its own. Delete the old study sessions there, then add the new plan again.</p>
+        </section>
       </div>
     </section>
 
