@@ -227,7 +227,8 @@
 
   /* For each day from today until the last exam:
      1. Every exam gets a daily target = hours still needed ÷ days left before it,
-        so studying is spread out instead of crammed.
+        rounded up to whole study sessions, so studying is spread out instead of
+        crammed and is never chopped into tiny leftover pieces.
      2. Open time is found between classes, events and exams (with a short buffer).
      3. Sessions are handed to whichever exam is furthest behind its target,
         switching subjects between sessions when possible.
@@ -265,9 +266,13 @@
       const unmet = {};
       active.forEach((e) => {
         const daysLeft = Math.max(1, daysBetween(d, parseKey(e.date)));
-        let target = Math.round(remaining[e.id] / daysLeft / 30) * 30;
-        target = Math.max(target, Math.min(30, remaining[e.id]));
-        unmet[e.id] = Math.min(target, remaining[e.id], s.maxSubject * 60);
+        // Whole sessions only: hours still needed are packed into as few
+        // full-length sessions as possible, so when a student stretches one
+        // session, the sessions it replaces disappear instead of shrinking.
+        const perDay = remaining[e.id] / daysLeft;
+        const target = Math.ceil(perDay / s.blockLen) * s.blockLen;
+        const subjCap = Math.max(s.blockLen, Math.floor((s.maxSubject * 60) / s.blockLen) * s.blockLen);
+        unmet[e.id] = Math.min(target, remaining[e.id], subjCap, s.maxSubject * 60 >= s.blockLen ? Infinity : s.maxSubject * 60);
       });
       const targetOf = { ...unmet };
 
@@ -286,9 +291,11 @@
 
         const nextBusy = busy.filter((b) => b[0] - BUFFER > t).map((b) => b[0] - BUFFER);
         const limit = Math.min(dayEnd, ...nextBusy);
-        const len = floor15(Math.min(s.blockLen, unmet[pick.id], cap - used, limit - t));
+        // Only place full sessions; never squeeze a shortened piece into a gap.
+        const len = Math.min(s.blockLen, unmet[pick.id]);
+        if (cap - used < len) { unmet[pick.id] = 0; continue; } // doesn't fit today's limit – rolls to another day
 
-        if (len < Math.min(30, unmet[pick.id])) {
+        if (limit - t < len) {
           if (limit >= dayEnd) break;
           const blocker = busy.filter((b) => b[0] - BUFFER === limit).sort((a, b) => b[1] - a[1])[0];
           t = ceil15(blocker[1] + BUFFER);
@@ -580,8 +587,14 @@
       if (pin) Object.assign(pin, target);
       else state.pinned.push({ id: uid(), examId: block.examId, ...target });
       const exam = state.exams.find((e) => e.id === block.examId);
-      showMsg(exam.subject + " session is now " + fmtHours(newLen) + ". It counts toward your " + fmtHours(exam.hours * 60) + " goal, and your other " + exam.subject + " sessions adjusted to match.");
+      const countFor = () => currentPlan.blocks.filter((b) => b.examId === exam.id).length;
+      const before = countFor();
       update();
+      const diff = before - countFor();
+      showMsg(exam.subject + " session is now " + fmtHours(newLen) + " and counts toward your " + fmtHours(exam.hours * 60) + " goal. " +
+        (diff > 0 ? diff + " other " + exam.subject + " session" + (diff === 1 ? " was" : "s were") + " removed because this one covers that time."
+          : diff < 0 ? -diff + " " + exam.subject + " session" + (diff === -1 ? " was" : "s were") + " added to make up the time."
+          : "Your other " + exam.subject + " sessions adjusted to match."));
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
