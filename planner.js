@@ -714,13 +714,13 @@
   function planEvents() {
     if (!currentPlan) return [];
     const evs = [];
-    if ($("ics-study").checked) currentPlan.blocks.forEach((b) => {
+    currentPlan.blocks.forEach((b) => {
       const e = state.exams.find((x) => x.id === b.examId);
       evs.push({ uid: "study-" + e.id + "-" + b.date + "-" + b.start, date: b.date, start: b.start, end: b.end,
         title: "Study: " + e.subject, desc: "Study session for your " + e.subject + " " + e.type.toLowerCase() + " on " + fmtDate(parseKey(e.date)) + ". Made with the BMIS Study Planner.",
         alarm: 15 });
     });
-    if ($("ics-exams").checked) currentPlan.exams.forEach((e) => evs.push({ uid: "exam-" + e.id, date: e.date, start: toMin(e.start), end: toMin(e.start) + e.length,
+    currentPlan.exams.forEach((e) => evs.push({ uid: "exam-" + e.id, date: e.date, start: toMin(e.start), end: toMin(e.start) + e.length,
       title: e.subject + " " + e.type, desc: "Good luck! You've got this.", alarm: 24 * 60 }));
     return evs.sort((a, b) => (a.date + pad(a.start)).localeCompare(b.date + pad(b.start)));
   }
@@ -730,7 +730,7 @@
   function buildICS() {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
     const esc = (s) => s.replace(/\\/g, "\\\\").replace(/([;,])/g, "\\$1").replace(/\n/g, "\\n");
-    const alarms = $("ics-alarms").checked;
+    const alarms = true;
     const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Sarah Kingsley//BMIS Study Planner//EN",
       "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Study Plan"];
     planEvents().forEach((ev) => {
@@ -746,7 +746,7 @@
 
   function noEvents() {
     if (planEvents().length) return false;
-    showSyncMsg("There's nothing to add yet. Add an exam, or check at least one box above.");
+    showSyncMsg("There's nothing to add yet. Add an exam first.");
     return true;
   }
   function showSyncMsg(text) { $("sync-count").textContent = text; }
@@ -773,36 +773,10 @@
     window.location.href = URL.createObjectURL(blob);
   }
 
-  // One-tap links for single events.
-  function googleLink(ev) {
-    const q = new URLSearchParams({ action: "TEMPLATE", text: ev.title, details: ev.desc,
-      dates: icsDate(ev.date, ev.start) + "/" + icsDate(ev.date, ev.end) });
-    return "https://calendar.google.com/calendar/render?" + q.toString();
-  }
-  function outlookLink(ev, base) {
-    const iso = (key, min) => key + "T" + pad(Math.floor(min / 60)) + ":" + pad(min % 60) + ":00";
-    const q = new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: ev.title, body: ev.desc,
-      startdt: iso(ev.date, ev.start), enddt: iso(ev.date, ev.end) });
-    return base + "/calendar/0/deeplink/compose?" + q.toString();
-  }
-
   function renderSync() {
     const evs = planEvents();
     const study = evs.filter((e) => e.uid.startsWith("study")).length, exams = evs.length - study;
-    showSyncMsg(evs.length ? "Ready to add " + study + " study session" + (study === 1 ? "" : "s") + " and " + exams + " exam" + (exams === 1 ? "" : "s") + "." : "Nothing selected to add yet.");
-    const list = $("event-links");
-    list.replaceChildren();
-    evs.forEach((ev) => {
-      const li = el("li");
-      li.append(el("span", "ev-name", ev.title), el("span", "ev-when", fmtDate(parseKey(ev.date)) + ", " + fmtTime(ev.start) + "–" + fmtTime(ev.end)));
-      const links = el("span", "ev-links");
-      [["Google", googleLink(ev)], ["Outlook (school)", outlookLink(ev, "https://outlook.office.com")], ["Outlook (personal)", outlookLink(ev, "https://outlook.live.com")]]
-        .forEach(([label, href]) => { const a = el("a", "", label); a.href = href; a.target = "_blank"; a.rel = "noopener"; links.append(a); });
-      li.append(links);
-      list.append(li);
-    });
-    // Put the most likely option first for this device.
-    if (isIOS) $("card-apple").classList.add("suggested");
+    showSyncMsg(evs.length ? "Ready to add " + study + " study session" + (study === 1 ? "" : "s") + " and " + exams + " exam" + (exams === 1 ? "" : "s") + "." : "");
   }
 
   /* ================= Example data ================= */
@@ -851,9 +825,6 @@
   $("wk-today").onclick = () => { weekOffset = 0; renderResults(); };
   $("btn-to-sync").onclick = () => $("sync").scrollIntoView({ behavior: "smooth" });
   $("btn-apple").onclick = openApple;
-  $("btn-google-dl").onclick = downloadICS;
-  $("btn-outlook-dl").onclick = downloadICS;
-  ["ics-study", "ics-exams", "ics-alarms"].forEach((id) => $(id).addEventListener("change", renderSync));
   $("btn-reset-moves").onclick = () => { state.pinned = []; showMsg("Your changes were undone. The planner rebuilt your schedule."); update(); };
 
   load();

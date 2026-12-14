@@ -354,3 +354,6 @@ a.btn { text-decoration: none; display: inline-block; }
 @media (max-width: 560px) { .one-by-one li { grid-template-columns: 1fr; } .one-by-one .ev-links { grid-column: 1; grid-row: auto; justify-content: flex-start; } }
 .sync-btns { flex-direction: column; align-items: stretch; }
 .sync-card .btn { text-align: center; }
+.sync-main { font-size: 1.2rem; padding: 0.9rem 1.6rem; }
+.sync .sync-count { margin: 0.75rem 0 0.75rem; }
+.sync .sync-note { font-size: 0.95rem; max-width: 780px; }
