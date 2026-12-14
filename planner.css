@@ -309,3 +309,11 @@ input[type="range"] { width: 100%; accent-color: var(--sub-warm); }
 .cal-item.resizing .resize-handle::after { opacity: 1; }
 @media (hover: none) { .resize-handle { height: 14px; } .resize-handle::after { opacity: 1; } }
 .cal-item.resizing { z-index: 10; box-shadow: 0 6px 14px rgba(0,0,0,0.3); overflow: visible; }
+
+/* ---------- Finals schedule lookup ---------- */
+.auto-finals { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.95rem; margin: 0.25rem 0 0.9rem; cursor: pointer; }
+.auto-finals input { margin-top: 0.3rem; accent-color: var(--sub-warm); width: 1.05rem; height: 1.05rem; flex: none; }
+.auto-finals a { color: var(--text); font-weight: 700; }
+.final-msg { margin: 0.4rem 0 0; font-size: 0.95rem; font-weight: 700; }
+.final-msg:empty { display: none; }
+.final-msg.miss { font-weight: 400; font-style: italic; }

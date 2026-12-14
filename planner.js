@@ -40,6 +40,56 @@
   }
   showQuote();
 
+  /* ================= Fall 2026 finals schedule =================
+     Transcribed from assets/Fall2026FinalsSchedule.pdf ("Fall Final Examination
+     Schedule", undergraduate courses only). Each row: the days and start time a
+     class meets during the semester -> when its final exam is held.
+     Day numbers: 1 Mon, 2 Tue, 3 Wed, 4 Thu, 5 Fri. */
+  const FINALS = {
+    term: "Fall 2026",
+    pdf: "assets/Fall2026FinalsSchedule.pdf",
+    studyDay: "2026-12-14",                       // no classes, no exams
+    noClassFrom: "2026-12-14", noClassTo: "2026-12-18",
+    rows: [
+      // Evening / special patterns are checked first
+      { label: "M or R 6:30 PM", match: "M_OR_R", times: ["18:30"], date: "2026-12-18", start: "10:30", end: "12:30" },
+      { label: "T or W 6:30 PM", match: "T_OR_W", times: ["18:30"], date: "2026-12-18", start: "13:00", end: "15:00" },
+      { label: "MW 6:00, 6:30 PM", match: "MW", times: ["18:00", "18:30"], date: "2026-12-18", start: "08:00", end: "10:00" },
+      // Tuesday, Dec 15
+      { label: "MWF 8:00 AM", match: "MWF", times: ["08:00"], date: "2026-12-15", start: "08:00", end: "10:00" },
+      { label: "MWF 10:10 AM", match: "MWF", times: ["10:10"], date: "2026-12-15", start: "13:00", end: "15:00" },
+      { label: "TR 12:35 PM", match: "TR", times: ["12:35"], date: "2026-12-15", start: "15:30", end: "17:30" },
+      { label: "MWF 2:30 PM", match: "MWF", times: ["14:30"], date: "2026-12-15", start: "18:00", end: "20:00" },
+      { label: "MWF 3:35 PM", match: "MWF", times: ["15:35"], date: "2026-12-15", start: "10:30", end: "12:30" },
+      // Wednesday, Dec 16
+      { label: "TR 8:00 AM", match: "TR", times: ["08:00"], date: "2026-12-16", start: "10:30", end: "12:30" },
+      { label: "MWF 9:05 AM", match: "MWF", times: ["09:05"], date: "2026-12-16", start: "08:00", end: "10:00" },
+      { label: "TR 9:30 AM", match: "TR", times: ["09:30"], date: "2026-12-16", start: "13:00", end: "15:00" },
+      { label: "TR 11:00 AM", match: "TR", times: ["11:00"], date: "2026-12-16", start: "15:30", end: "17:30" },
+      { label: "TR 5:05, 6:00 PM", match: "TR", times: ["17:05", "18:00"], date: "2026-12-16", start: "18:00", end: "20:00" },
+      // Thursday, Dec 17
+      { label: "MWF 11:15 AM", match: "MWF", times: ["11:15"], date: "2026-12-17", start: "08:00", end: "10:00" },
+      { label: "MWF 1:25 PM", match: "MWF", times: ["13:25"], date: "2026-12-17", start: "13:00", end: "15:00" },
+      { label: "TR 2:05 PM", match: "TR", times: ["14:05"], date: "2026-12-17", start: "10:30", end: "12:30" },
+      { label: "TR 3:35 PM", match: "TR", times: ["15:35"], date: "2026-12-17", start: "15:30", end: "17:30" },
+      { label: "MWF 4:40 PM", match: "MWF", times: ["16:40"], date: "2026-12-17", start: "18:00", end: "20:00" }
+    ]
+  };
+
+  // Which row of the finals schedule fits a class's meeting days and start time?
+  function findFinal(days, start) {
+    const set = [...new Set(days)].sort().join("");
+    const startMin = toMin(start);
+    const fits = {
+      M_OR_R: set === "1" || set === "4",
+      T_OR_W: set === "2" || set === "3",
+      MW: set === "13",
+      MWF: set.length >= 2 && /^[135]+$/.test(set),
+      TR: set.length >= 1 && /^[24]+$/.test(set)
+    };
+    return FINALS.rows.find((r) => fits[r.match] && r.times.some((t) => Math.abs(toMin(t) - startMin) <= 5)) || null;
+  }
+
   /* ================= Helpers ================= */
   const $ = (id) => document.getElementById(id);
   const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -115,11 +165,38 @@
     if (!start || !end || toMin(end) <= toMin(start)) return (err.textContent = "End time needs to be after the start time.");
 
     err.textContent = "";
-    state.commitments.push({ id: uid(), name, type, repeat, days, date, start, end });
+    const commit = { id: uid(), name, type, repeat, days, date, start, end };
+    state.commitments.push(commit);
+    autoAddFinal(commit);
     $("c-name").value = "";
     document.querySelectorAll('input[name="c-day"]').forEach((c) => (c.checked = false));
     update();
   });
+
+  // Look up a class on the finals schedule and add its final to the exam list.
+  function autoAddFinal(c) {
+    const out = $("c-final-msg");
+    out.className = "final-msg";
+    if (c.type !== "class" || c.repeat !== "weekly" || !$("c-auto-finals").checked) { out.textContent = ""; return; }
+    const row = findFinal(c.days, c.start);
+    if (!row) {
+      out.className = "final-msg miss";
+      out.textContent = "Couldn't find " + c.name + " on the " + FINALS.term + " finals schedule (its days and start time don't match a row). If it has a final, add it in Step 2.";
+      return;
+    }
+    if (parseKey(row.date) < startOfDay(new Date())) {
+      out.className = "final-msg miss";
+      out.textContent = c.name + "'s final (" + fmtDate(parseKey(row.date)) + ") has already passed.";
+      return;
+    }
+    addExam({
+      subject: c.name, type: "Final", date: row.date, start: row.start,
+      length: toMin(row.end) - toMin(row.start), hours: Number($("e-hours").value), fromClass: c.id
+    });
+    out.textContent = "Final found: " + c.name + " (" + row.label + " class) → " + fmtDate(parseKey(row.date)) + ", " +
+      fmtTime(toMin(row.start)) + "–" + fmtTime(toMin(row.end)) + ". It was added to your exams with " +
+      fmtHours($("e-hours").value * 60) + " of study time, which you can change in Step 2.";
+  }
 
   function describeCommitment(c) {
     const when = c.repeat === "weekly"
@@ -143,15 +220,16 @@
     if (parseKey(date) < startOfDay(new Date())) return (err.textContent = "That date has already passed.");
 
     err.textContent = "";
-    const usedColors = state.exams.map((e) => e.color);
-    const color = SUBJECT_COLORS.find((c) => !usedColors.includes(c)) || SUBJECT_COLORS[state.exams.length % SUBJECT_COLORS.length];
-    state.exams.push({
-      id: uid(), subject, type: $("e-type").value, date, start,
-      length: Number($("e-length").value), hours: Number($("e-hours").value), color
-    });
+    addExam({ subject, type: $("e-type").value, date, start, length: Number($("e-length").value), hours: Number($("e-hours").value) });
     $("e-subject").value = "";
     update();
   });
+
+  function addExam(exam) {
+    const usedColors = state.exams.map((e) => e.color);
+    const color = SUBJECT_COLORS.find((c) => !usedColors.includes(c)) || SUBJECT_COLORS[state.exams.length % SUBJECT_COLORS.length];
+    state.exams.push({ id: uid(), color, ...exam });
+  }
 
   /* ================= Step 3: settings ================= */
   function bindSetting(id, key, isNumber, outId) {
@@ -182,7 +260,13 @@
       const rm = el("button", "remove", "×");
       rm.type = "button";
       rm.setAttribute("aria-label", "Remove " + c.name);
-      rm.onclick = () => { state.commitments = state.commitments.filter((x) => x.id !== c.id); update(); };
+      rm.onclick = () => {
+        state.commitments = state.commitments.filter((x) => x.id !== c.id);
+        const linked = state.exams.filter((e) => e.fromClass === c.id).map((e) => e.id);
+        state.exams = state.exams.filter((e) => !linked.includes(e.id));
+        state.pinned = state.pinned.filter((p) => !linked.includes(p.examId));
+        update();
+      };
       li.append(info, rm);
       cl.append(li);
     });
@@ -200,7 +284,7 @@
       const info = el("div");
       info.append(
         el("strong", "", e.subject + " " + e.type),
-        el("div", "", fmtDate(parseKey(e.date)) + " · " + fmtTime(toMin(e.start)) + " · Study " + fmtHours(e.hours * 60))
+        el("div", "", fmtDate(parseKey(e.date)) + " · " + fmtTime(toMin(e.start)) + " · Study " + fmtHours(e.hours * 60) + (e.fromClass ? " · from finals schedule" : ""))
       );
       const rm = el("button", "remove", "×");
       rm.type = "button";
@@ -213,7 +297,9 @@
 
   /* ================= Scheduling ================= */
   function occursOn(c, d) {
-    return c.repeat === "weekly" ? c.days.includes(d.getDay()) : c.date === dateKey(d);
+    const key = dateKey(d);
+    if (c.type === "class" && key >= FINALS.noClassFrom && key <= FINALS.noClassTo) return false; // no regular classes during study day & finals week
+    return c.repeat === "weekly" ? c.days.includes(d.getDay()) : c.date === key;
   }
 
   function busyFor(d) {

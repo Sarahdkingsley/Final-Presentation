@@ -83,8 +83,10 @@
               <input type="time" id="c-end" value="10:15">
             </div>
           </div>
+          <label class="auto-finals"><input type="checkbox" id="c-auto-finals" checked><span>Automatically add each class's final from the <a href="assets/Fall2026FinalsSchedule.pdf" target="_blank" rel="noopener">Fall 2026 finals schedule</a></span></label>
           <button type="submit" class="btn">Add to schedule</button>
           <p class="form-error" id="c-error" role="alert"></p>
+          <p class="final-msg" id="c-final-msg" role="status" aria-live="polite"></p>
         </form>
         <ul class="item-list" id="commit-list"></ul>
       </section>
