@@ -62,7 +62,13 @@
   const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
   const ceil15 = (m) => Math.ceil(m / 15) * 15;
   const floor15 = (m) => Math.floor(m / 15) * 15;
-  const fmtHours = (min) => { const h = min / 60; return (Number.isInteger(h) ? h : h.toFixed(1)) + (h === 1 ? " hour" : " hours"); };
+  const fmtHours = (min) => {
+    min = Math.round(min);
+    const h = Math.floor(min / 60), m = min % 60;
+    if (!m) return h + (h === 1 ? " hour" : " hours");
+    if (m === 30) return (h ? h + ".5" : "0.5") + " hours";
+    return (h ? h + " hr " : "") + m + " min";
+  };
   const fmtDate = (d) => DAY_NAMES[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
   const uid = () => Math.random().toString(36).slice(2, 10);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -320,13 +326,13 @@
 
     [...exams].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).forEach((e) => {
       const want = Math.round(e.hours * 60);
-      const got = want - Math.max(0, remaining[e.id]);
+      const got = want - remaining[e.id];
       const card = el("div", "summary-card");
       card.style.borderLeftColor = e.color;
       card.append(
         el("strong", "", e.subject + " " + e.type),
         el("div", "", fmtDate(parseKey(e.date)) + " at " + fmtTime(toMin(e.start))),
-        el("div", "", fmtHours(got) + " of " + fmtHours(want) + " scheduled")
+        el("div", "", fmtHours(got) + " of " + fmtHours(want) + " scheduled" + (got > want ? " (" + fmtHours(got - want) + " over your goal)" : ""))
       );
       const bar = el("div", "progress");
       const fill = el("span");
@@ -438,12 +444,17 @@
         }
         if (it.color) box.style.background = it.color;
         box.title = it.title + ", " + fmtTime(it.start) + "–" + fmtTime(it.end);
-        box.append(el("b", "", it.title), document.createTextNode(fmtTime(it.start) + "–" + fmtTime(it.end)));
+        box._time = document.createTextNode(fmtTime(it.start) + "–" + fmtTime(it.end));
+        box.append(el("b", "", it.title), box._time);
         if (it.block) {
           box.tabIndex = 0;
           box._block = it.block;
           box.setAttribute("aria-label", it.title + ", " + fmtTime(it.start) + " to " + fmtTime(it.end) + ". Drag to move.");
           box.addEventListener("pointerdown", (ev) => startDrag(ev, box, it.block));
+          const handle = el("div", "resize-handle");
+          handle.title = "Drag to make this session longer or shorter";
+          handle.addEventListener("pointerdown", (ev) => startResize(ev, box, it.block));
+          box.append(handle);
         }
         col.append(box);
       });
@@ -489,12 +500,13 @@
 
   function startDrag(ev, box, block) {
     if (ev.button !== undefined && ev.button !== 0) return;
+    if (ev.target.classList.contains("resize-handle")) return;
     ev.preventDefault();
     const len = block.end - block.start;
     const grabOffset = ev.clientY - box.getBoundingClientRect().top;
     const startX = ev.clientX, startY = ev.clientY;
     let target = null, moved = false;
-    const timeText = box.lastChild;
+    const timeText = box._time;
 
     const onMove = (e) => {
       if (!moved && Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) < 5) return;
@@ -537,6 +549,45 @@
     window.addEventListener("pointercancel", onCancel);
   }
 
+  // Drag the bottom edge of a study session to change its length.
+  function startResize(ev, box, block) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const startY = ev.clientY;
+    const origLen = block.end - block.start;
+    const maxLen = calCtx.endH * 60 - block.start;
+    let newLen = origLen;
+    box.classList.add("resizing");
+
+    const onMove = (e) => {
+      newLen = Math.round((origLen + ((e.clientY - startY) / calCtx.PPH) * 60) / 15) * 15;
+      newLen = Math.max(15, Math.min(newLen, maxLen));
+      box.style.height = Math.max(18, (newLen / 60) * calCtx.PPH - 2) + "px";
+      box._time.textContent = fmtTime(block.start) + "–" + fmtTime(block.start + newLen) + " (" + fmtHours(newLen) + ")";
+      const problem = checkPlacement(block, { date: block.date, start: block.start, end: block.start + newLen });
+      box.classList.toggle("invalid", !!problem);
+    };
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (newLen === origLen) { renderResults(); return; }
+      const target = { date: block.date, start: block.start, end: block.start + newLen };
+      const problem = checkPlacement(block, target);
+      if (problem) { showMsg(problem + " The session kept its original length.", true); renderResults(); return; }
+      const pin = block.pinned && state.pinned.find((p) => p.id === block.id);
+      if (pin) Object.assign(pin, target);
+      else state.pinned.push({ id: uid(), examId: block.examId, ...target });
+      const exam = state.exams.find((e) => e.id === block.examId);
+      showMsg(exam.subject + " session is now " + fmtHours(newLen) + ". It counts toward your " + fmtHours(exam.hours * 60) + " goal, and your other " + exam.subject + " sessions adjusted to match.");
+      update();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  }
+
   // Keyboard support: arrow keys move a focused session by a day / 15 minutes.
   document.addEventListener("keydown", (ev) => {
     const box = ev.target.closest && ev.target.closest(".cal-item.study");
@@ -546,7 +597,9 @@
     if (!block) return;
     const dayShift = ev.key === "ArrowLeft" ? -1 : ev.key === "ArrowRight" ? 1 : 0;
     const minShift = ev.key === "ArrowUp" ? -15 : ev.key === "ArrowDown" ? 15 : 0;
-    const target = { date: dateKey(addDays(parseKey(block.date), dayShift)), start: block.start + minShift, end: block.end + minShift };
+    const target = ev.shiftKey && minShift
+      ? { date: block.date, start: block.start, end: Math.max(block.start + 15, block.end + minShift) }
+      : { date: dateKey(addDays(parseKey(block.date), dayShift)), start: block.start + minShift, end: block.end + minShift };
     const problem = checkPlacement(block, target);
     if (problem) return showMsg(problem, true);
     const pin = block.pinned && state.pinned.find((p) => p.id === block.id);
@@ -627,7 +680,7 @@
   $("wk-next").onclick = () => { weekOffset++; renderResults(); };
   $("wk-today").onclick = () => { weekOffset = 0; renderResults(); };
   $("btn-ics").onclick = downloadICS;
-  $("btn-reset-moves").onclick = () => { state.pinned = []; showMsg("Moved sessions were reset. The planner rebuilt your schedule."); update(); };
+  $("btn-reset-moves").onclick = () => { state.pinned = []; showMsg("Your changes were undone. The planner rebuilt your schedule."); update(); };
 
   load();
   bindSetting("s-start", "studyStart", false);
