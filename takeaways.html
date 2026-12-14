@@ -8,6 +8,37 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <style>
+    .takeaways-title { font-size: 2rem; margin-bottom: 1.5rem; }
+    .takeaways { display: grid; gap: 1.5rem; }
+    .takeaway {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1.25rem;
+      align-items: start;
+      background: var(--sub-light);
+      border-left: 8px solid var(--sub-warm);
+      border-radius: 10px;
+      padding: 1.75rem 2rem;
+    }
+    .takeaway-num {
+      display: grid;
+      place-items: center;
+      width: 3rem; height: 3rem;
+      border-radius: 50%;
+      background: var(--main);
+      font-family: var(--font-heading);
+      font-weight: 900;
+      font-size: 1.35rem;
+    }
+    .takeaway h2 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+    .takeaway p { margin: 0; max-width: 820px; }
+    .page-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    .page-links a { color: var(--text); font-weight: 700; }
+    @media (max-width: 560px) {
+      .takeaway { grid-template-columns: 1fr; padding: 1.5rem; }
+    }
+  </style>
 </head>
 <body>
   <header class="site-header">
@@ -16,12 +47,40 @@
       <h2 class="project-title">BMIS Final Project</h2>
     </div>
   </header>
+
   <main>
-    <section class="page-intro section">
-      <h2>My Takeaways</h2>
-      <p>Content coming soon.</p>
-    </section>
-    <a class="back-link" href="index.html">&larr; Back to Home</a>
+    <h2 class="takeaways-title">My Takeaways</h2>
+
+    <div class="takeaways">
+      <section class="takeaway">
+        <div class="takeaway-num" aria-hidden="true">1</div>
+        <div>
+          <h2>What Did This Make You Think?</h2>
+          <p>This project made me realize that a simple tool can make a big difference in solving everyday problems. Creating a resource makes routines easier and more manageable. It also made me realize it's not about building the technology anymore, since it was built all for me in just a few minutes. Now it's all about understanding the technology and utilizing it to showcase problems, projects, and solutions.</p>
+        </div>
+      </section>
+
+      <section class="takeaway">
+        <div class="takeaway-num" aria-hidden="true">2</div>
+        <div>
+          <h2>Biggest Lesson</h2>
+          <p>Don't overcomplicate things. I spent a lot of time trying to think of some deep, complicated problem and solution which wasn't going to work. Once I simplified it, it all made it a lot easier to work on and over time improve.</p>
+        </div>
+      </section>
+
+      <section class="takeaway">
+        <div class="takeaway-num" aria-hidden="true">3</div>
+        <div>
+          <h2>Hardest Part</h2>
+          <p>It was the most difficult for me to come up with a problem that could be solved with a realistic and useful solution. Once I got past thinking like a problem solver, trying to narrow down my project became even more difficult because so many ideas intrigued me.</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="page-links">
+      <a href="index.html">&larr; Back to Home</a>
+      <a href="solution.html">See My Solution &rarr;</a>
+    </div>
   </main>
 </body>
 </html>
