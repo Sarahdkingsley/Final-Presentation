@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="planner.css">
 </head>
 <body>
   <header class="site-header">
@@ -16,12 +17,197 @@
       <h2 class="project-title">BMIS Final Project</h2>
     </div>
   </header>
+
   <main>
-    <section class="page-intro section">
-      <h2>My Solution</h2>
-      <p>Content coming soon.</p>
+    <!-- Daily motivational quote -->
+    <section class="quote-banner" aria-live="polite">
+      <div class="quote-label">Today's Motivation</div>
+      <p class="quote-text" id="quote-text"></p>
+      <div class="quote-author" id="quote-author"></div>
     </section>
+
+    <section class="planner-intro">
+      <h2>My Solution: The Study Planner</h2>
+      <p>Add your class schedule and other commitments, then add your exams and choose how many hours you want to study for each one. The planner finds the open time in your week and builds a study calendar around everything else. It updates as you change your information.</p>
+    </section>
+
+    <div class="steps">
+      <!-- Step 1: classes & events -->
+      <section class="step">
+        <h3><span class="step-num">1</span>Classes &amp; Events</h3>
+        <p class="hint">Add your classes, work shifts, practices and anything else that takes up your time.</p>
+        <form id="commit-form" novalidate>
+          <div class="field">
+            <label for="c-name">Name</label>
+            <input type="text" id="c-name" placeholder="e.g. BMIS 250 or Work shift" maxlength="40">
+          </div>
+          <div class="row">
+            <div class="field">
+              <span class="label">Type</span>
+              <div class="segmented">
+                <label><input type="radio" name="c-type" value="class" checked>Class</label>
+                <label><input type="radio" name="c-type" value="event">Event</label>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Happens</span>
+              <div class="segmented">
+                <label><input type="radio" name="c-repeat" value="weekly" checked>Weekly</label>
+                <label><input type="radio" name="c-repeat" value="once">One time</label>
+              </div>
+            </div>
+          </div>
+          <div class="field" id="c-days-field">
+            <span class="label">Days</span>
+            <div class="days">
+              <label><input type="checkbox" name="c-day" value="1">Mon</label>
+              <label><input type="checkbox" name="c-day" value="2">Tue</label>
+              <label><input type="checkbox" name="c-day" value="3">Wed</label>
+              <label><input type="checkbox" name="c-day" value="4">Thu</label>
+              <label><input type="checkbox" name="c-day" value="5">Fri</label>
+              <label><input type="checkbox" name="c-day" value="6">Sat</label>
+              <label><input type="checkbox" name="c-day" value="0">Sun</label>
+            </div>
+          </div>
+          <div class="field" id="c-date-field" hidden>
+            <label for="c-date">Date</label>
+            <input type="date" id="c-date">
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="c-start">Start</label>
+              <input type="time" id="c-start" value="09:00">
+            </div>
+            <div class="field">
+              <label for="c-end">End</label>
+              <input type="time" id="c-end" value="10:15">
+            </div>
+          </div>
+          <button type="submit" class="btn">Add to schedule</button>
+          <p class="form-error" id="c-error" role="alert"></p>
+        </form>
+        <ul class="item-list" id="commit-list"></ul>
+      </section>
+
+      <!-- Step 2: exams -->
+      <section class="step">
+        <h3><span class="step-num">2</span>Exams</h3>
+        <p class="hint">Add each exam and slide to choose how many hours you want to study for it.</p>
+        <form id="exam-form" novalidate>
+          <div class="row">
+            <div class="field">
+              <label for="e-subject">Subject</label>
+              <input type="text" id="e-subject" placeholder="e.g. Biology" maxlength="40">
+            </div>
+            <div class="field">
+              <label for="e-type">Exam type</label>
+              <select id="e-type">
+                <option>Final</option>
+                <option>Midterm</option>
+                <option>Test</option>
+                <option>Quiz</option>
+                <option>Project</option>
+                <option>Presentation</option>
+                <option>Essay</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="e-date">Date</label>
+              <input type="date" id="e-date">
+            </div>
+            <div class="field">
+              <label for="e-start">Start time</label>
+              <input type="time" id="e-start" value="10:00">
+            </div>
+            <div class="field">
+              <label for="e-length">Length</label>
+              <select id="e-length">
+                <option value="50">50 min</option>
+                <option value="60">1 hr</option>
+                <option value="90">1.5 hrs</option>
+                <option value="120" selected>2 hrs</option>
+                <option value="150">2.5 hrs</option>
+                <option value="180">3 hrs</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="e-hours">Study time: <span class="slider-value" id="e-hours-out">6 hours</span></label>
+            <input type="range" id="e-hours" min="1" max="30" step="0.5" value="6">
+          </div>
+          <button type="submit" class="btn">Add exam</button>
+          <p class="form-error" id="e-error" role="alert"></p>
+        </form>
+        <ul class="item-list" id="exam-list"></ul>
+      </section>
+
+      <!-- Step 3: preferences -->
+      <section class="step">
+        <h3><span class="step-num">3</span>Study Preferences</h3>
+        <p class="hint">Tell the planner when you like to study and how long you can focus.</p>
+        <div class="row">
+          <div class="field">
+            <label for="s-start">Earliest study time</label>
+            <input type="time" id="s-start" value="08:00">
+          </div>
+          <div class="field">
+            <label for="s-end">Latest study time</label>
+            <input type="time" id="s-end" value="22:00">
+          </div>
+        </div>
+        <div class="field">
+          <label for="s-block">Study session length</label>
+          <select id="s-block">
+            <option value="30">30 minutes</option>
+            <option value="45">45 minutes</option>
+            <option value="60" selected>1 hour</option>
+            <option value="90">1.5 hours</option>
+            <option value="120">2 hours</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="s-max">Most study time per day: <span class="slider-value" id="s-max-out">4 hours</span></label>
+          <input type="range" id="s-max" min="1" max="10" step="0.5" value="4">
+        </div>
+        <div class="field">
+          <label for="s-subj">Most time on one subject per day: <span class="slider-value" id="s-subj-out">2 hours</span></label>
+          <input type="range" id="s-subj" min="0.5" max="6" step="0.5" value="2">
+        </div>
+      </section>
+    </div>
+
+    <div class="planner-actions">
+      <button type="button" class="btn" id="btn-view">View my study calendar &darr;</button>
+      <button type="button" class="btn secondary" id="btn-example">Try an example</button>
+      <button type="button" class="btn secondary" id="btn-clear">Clear everything</button>
+    </div>
+
+    <!-- Results -->
+    <section class="results" id="results">
+      <h2>My Study Calendar</h2>
+      <div id="plan-empty" class="no-plan">Add at least one upcoming exam and your study calendar will appear here.</div>
+      <div id="plan-area" hidden>
+        <div class="summary" id="summary"></div>
+        <div class="warnings" id="warnings"></div>
+        <div class="cal-toolbar">
+          <div class="week-label" id="week-label"></div>
+          <div class="nav">
+            <button type="button" class="btn secondary small" id="wk-prev">&larr; Prev week</button>
+            <button type="button" class="btn secondary small" id="wk-today">This week</button>
+            <button type="button" class="btn secondary small" id="wk-next">Next week &rarr;</button>
+            <button type="button" class="btn small" id="btn-ics">Add to my calendar (.ics)</button>
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="cal-scroll"><div class="calendar" id="calendar"></div></div>
+      </div>
+    </section>
+
     <a class="back-link" href="index.html">&larr; Back to Home</a>
   </main>
+
+  <script src="planner.js"></script>
 </body>
 </html>

@@ -1,0 +1,516 @@
+/* Study Planner – Sarah Kingsley, BMIS Final Project
+   Everything runs in the browser; data is saved only on this device. */
+(function () {
+  "use strict";
+
+  /* ================= Daily quote ================= */
+  const QUOTES = [
+    ["Education is the most powerful weapon which you can use to change the world.", "Nelson Mandela"],
+    ["It always seems impossible until it's done.", "Nelson Mandela"],
+    ["Success is the sum of small efforts, repeated day in and day out.", "Robert Collier"],
+    ["Start where you are. Use what you have. Do what you can.", "Arthur Ashe"],
+    ["The beautiful thing about learning is that no one can take it away from you.", "B.B. King"],
+    ["Don't watch the clock; do what it does. Keep going.", "Sam Levenson"],
+    ["There are no shortcuts to any place worth going.", "Beverly Sills"],
+    ["I am not afraid of storms, for I am learning how to sail my ship.", "Louisa May Alcott"],
+    ["Hard work beats talent when talent doesn't work hard.", "Tim Notke"],
+    ["Perseverance is not a long race; it is many short races one after the other.", "Walter Elliot"],
+    ["What we learn with pleasure we never forget.", "Alfred Mercier"],
+    ["Do what you can, with what you have, where you are.", "Theodore Roosevelt"],
+    ["Little by little, one travels far.", "Spanish proverb"],
+    ["Strive for progress, not perfection.", "Unknown"],
+    ["One exam does not define you. Your effort and growth do.", "Unknown"],
+    ["Take a deep breath. You have prepared more than you think.", "Unknown"],
+    ["Small steps every day add up to big results.", "Unknown"],
+    ["You don't have to be perfect. You just have to keep showing up.", "Unknown"],
+    ["Focus on the next hour, not the whole week.", "Unknown"],
+    ["Rest is part of the plan, not a break from it.", "Unknown"],
+    ["Every page you review today is one less worry tomorrow.", "Unknown"],
+    ["Believe in the work you've put in.", "Unknown"],
+    ["A plan turns stress into steps.", "Unknown"],
+    ["You've survived every hard week so far. This one is no different.", "Unknown"]
+  ];
+
+  function showQuote() {
+    const now = new Date();
+    const dayNumber = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+    const [text, author] = QUOTES[dayNumber % QUOTES.length];
+    document.getElementById("quote-text").textContent = "“" + text + "”";
+    document.getElementById("quote-author").textContent = "— " + author;
+  }
+  showQuote();
+
+  /* ================= Helpers ================= */
+  const $ = (id) => document.getElementById(id);
+  const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const BUFFER = 10;   // minutes kept free around classes/events
+  const GAP = 15;      // break between study sessions
+  const SUBJECT_COLORS = ["#CCA586", "#A9C4B5", "#D4AEB4", "#BEB3D6", "#DCC27E", "#8FAFC4", "#C9B79C", "#B7CC92"];
+
+  const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmtTime = (min) => {
+    const h = Math.floor(min / 60), m = min % 60;
+    const h12 = ((h + 11) % 12) + 1;
+    return h12 + (m ? ":" + pad(m) : "") + (h < 12 ? " AM" : " PM");
+  };
+  const dateKey = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
+  const ceil15 = (m) => Math.ceil(m / 15) * 15;
+  const floor15 = (m) => Math.floor(m / 15) * 15;
+  const fmtHours = (min) => { const h = min / 60; return (Number.isInteger(h) ? h : h.toFixed(1)) + (h === 1 ? " hour" : " hours"); };
+  const fmtDate = (d) => DAY_NAMES[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  /* ================= State ================= */
+  const STORE_KEY = "bmisStudyPlanner.v1";
+  const defaultSettings = { studyStart: "08:00", studyEnd: "22:00", blockLen: 60, maxPerDay: 4, maxSubject: 2 };
+  let state = { commitments: [], exams: [], settings: { ...defaultSettings } };
+  let weekOffset = 0;
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (saved && Array.isArray(saved.exams)) {
+        state = { commitments: saved.commitments || [], exams: saved.exams, settings: { ...defaultSettings, ...saved.settings } };
+      }
+    } catch (e) { /* storage unavailable – start fresh */ }
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+
+  /* ================= Step 1: commitments ================= */
+  function syncRepeatFields() {
+    const once = document.querySelector('input[name="c-repeat"]:checked').value === "once";
+    $("c-days-field").hidden = once;
+    $("c-date-field").hidden = !once;
+  }
+  document.querySelectorAll('input[name="c-repeat"]').forEach((r) => r.addEventListener("change", syncRepeatFields));
+
+  $("commit-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const err = $("c-error");
+    const name = $("c-name").value.trim();
+    const type = document.querySelector('input[name="c-type"]:checked').value;
+    const repeat = document.querySelector('input[name="c-repeat"]:checked').value;
+    const days = [...document.querySelectorAll('input[name="c-day"]:checked')].map((c) => Number(c.value));
+    const date = $("c-date").value;
+    const start = $("c-start").value, end = $("c-end").value;
+
+    if (!name) return (err.textContent = "Please give it a name.");
+    if (repeat === "weekly" && !days.length) return (err.textContent = "Pick at least one day.");
+    if (repeat === "once" && !date) return (err.textContent = "Pick a date.");
+    if (!start || !end || toMin(end) <= toMin(start)) return (err.textContent = "End time needs to be after the start time.");
+
+    err.textContent = "";
+    state.commitments.push({ id: uid(), name, type, repeat, days, date, start, end });
+    $("c-name").value = "";
+    document.querySelectorAll('input[name="c-day"]').forEach((c) => (c.checked = false));
+    update();
+  });
+
+  function describeCommitment(c) {
+    const when = c.repeat === "weekly"
+      ? [1, 2, 3, 4, 5, 6, 0].filter((d) => c.days.includes(d)).map((d) => DAY_NAMES[d]).join(", ")
+      : fmtDate(parseKey(c.date));
+    return when + " · " + fmtTime(toMin(c.start)) + "–" + fmtTime(toMin(c.end));
+  }
+
+  /* ================= Step 2: exams ================= */
+  $("e-hours").addEventListener("input", () => ($("e-hours-out").textContent = fmtHours($("e-hours").value * 60)));
+
+  $("exam-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const err = $("e-error");
+    const subject = $("e-subject").value.trim();
+    const date = $("e-date").value;
+    const start = $("e-start").value;
+    if (!subject) return (err.textContent = "Please enter the subject.");
+    if (!date) return (err.textContent = "Pick the exam date.");
+    if (!start) return (err.textContent = "Pick the exam start time.");
+    if (parseKey(date) < startOfDay(new Date())) return (err.textContent = "That date has already passed.");
+
+    err.textContent = "";
+    const usedColors = state.exams.map((e) => e.color);
+    const color = SUBJECT_COLORS.find((c) => !usedColors.includes(c)) || SUBJECT_COLORS[state.exams.length % SUBJECT_COLORS.length];
+    state.exams.push({
+      id: uid(), subject, type: $("e-type").value, date, start,
+      length: Number($("e-length").value), hours: Number($("e-hours").value), color
+    });
+    $("e-subject").value = "";
+    update();
+  });
+
+  /* ================= Step 3: settings ================= */
+  function bindSetting(id, key, isNumber, outId) {
+    const input = $(id);
+    input.value = state.settings[key];
+    if (outId) $(outId).textContent = fmtHours(state.settings[key] * 60);
+    input.addEventListener("input", () => {
+      state.settings[key] = isNumber ? Number(input.value) : input.value;
+      if (outId) $(outId).textContent = fmtHours(input.value * 60);
+      update();
+    });
+  }
+
+  /* ================= Lists ================= */
+  function renderLists() {
+    const cl = $("commit-list");
+    cl.replaceChildren();
+    if (!state.commitments.length) {
+      const li = el("li", "empty-note", "Nothing added yet.");
+      li.style.borderLeft = "none"; li.style.background = "none";
+      cl.append(li);
+    }
+    state.commitments.forEach((c) => {
+      const li = el("li");
+      li.style.borderLeftColor = c.type === "class" ? "#9FADB6" : "#CCA586";
+      const info = el("div");
+      info.append(el("strong", "", c.name), el("div", "", (c.type === "class" ? "Class" : "Event") + " · " + describeCommitment(c)));
+      const rm = el("button", "remove", "×");
+      rm.type = "button";
+      rm.setAttribute("aria-label", "Remove " + c.name);
+      rm.onclick = () => { state.commitments = state.commitments.filter((x) => x.id !== c.id); update(); };
+      li.append(info, rm);
+      cl.append(li);
+    });
+
+    const xl = $("exam-list");
+    xl.replaceChildren();
+    if (!state.exams.length) {
+      const li = el("li", "empty-note", "No exams added yet.");
+      li.style.borderLeft = "none"; li.style.background = "none";
+      xl.append(li);
+    }
+    [...state.exams].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).forEach((e) => {
+      const li = el("li");
+      li.style.borderLeftColor = e.color;
+      const info = el("div");
+      info.append(
+        el("strong", "", e.subject + " " + e.type),
+        el("div", "", fmtDate(parseKey(e.date)) + " · " + fmtTime(toMin(e.start)) + " · Study " + fmtHours(e.hours * 60))
+      );
+      const rm = el("button", "remove", "×");
+      rm.type = "button";
+      rm.setAttribute("aria-label", "Remove " + e.subject);
+      rm.onclick = () => { state.exams = state.exams.filter((x) => x.id !== e.id); update(); };
+      li.append(info, rm);
+      xl.append(li);
+    });
+  }
+
+  /* ================= Scheduling ================= */
+  function occursOn(c, d) {
+    return c.repeat === "weekly" ? c.days.includes(d.getDay()) : c.date === dateKey(d);
+  }
+
+  function busyFor(d) {
+    const busy = [];
+    state.commitments.forEach((c) => { if (occursOn(c, d)) busy.push([toMin(c.start), toMin(c.end)]); });
+    state.exams.forEach((e) => {
+      if (e.date === dateKey(d)) busy.push([toMin(e.start) - 30, toMin(e.start) + e.length + 30]);
+    });
+    return busy;
+  }
+
+  /* For each day from today until the last exam:
+     1. Every exam gets a daily target = hours still needed ÷ days left before it,
+        so studying is spread out instead of crammed.
+     2. Open time is found between classes, events and exams (with a short buffer).
+     3. Sessions are handed to whichever exam is furthest behind its target,
+        switching subjects between sessions when possible.
+     Anything that can't be placed rolls into the next day's targets. */
+  function buildPlan() {
+    const s = state.settings;
+    const now = new Date();
+    const today = startOfDay(now);
+    const exams = state.exams.filter((e) => parseKey(e.date) >= today);
+    const remaining = {};
+    exams.forEach((e) => (remaining[e.id] = Math.round(e.hours * 60)));
+    const blocks = [];
+    if (!exams.length) return { blocks, remaining, exams };
+
+    const lastExam = exams.reduce((m, e) => (parseKey(e.date) > m ? parseKey(e.date) : m), today);
+    const dayStart = toMin(s.studyStart), dayEnd = toMin(s.studyEnd);
+    if (dayEnd <= dayStart) return { blocks, remaining, exams, badWindow: true };
+
+    for (let d = new Date(today); d < lastExam; d = addDays(d, 1)) {
+      const active = exams.filter((e) => parseKey(e.date) > d && remaining[e.id] > 0);
+      if (!active.length) continue;
+
+      const busy = busyFor(d);
+      if (daysBetween(today, d) === 0) busy.push([0, ceil15(now.getHours() * 60 + now.getMinutes()) + 5]);
+
+      const unmet = {};
+      active.forEach((e) => {
+        const daysLeft = Math.max(1, daysBetween(d, parseKey(e.date)));
+        let target = Math.round(remaining[e.id] / daysLeft / 30) * 30;
+        target = Math.max(target, Math.min(30, remaining[e.id]));
+        unmet[e.id] = Math.min(target, remaining[e.id], s.maxSubject * 60);
+      });
+      const targetOf = { ...unmet };
+
+      const cap = s.maxPerDay * 60;
+      let used = 0, t = dayStart, prev = null, guard = 0;
+      while (t + 15 <= dayEnd && used < cap && guard++ < 500) {
+        const inside = busy.find((b) => t >= b[0] - BUFFER && t < b[1] + BUFFER);
+        if (inside) { t = ceil15(inside[1] + BUFFER); continue; }
+
+        const cands = active.filter((e) => unmet[e.id] > 0);
+        if (!cands.length) break;
+        cands.sort((a, b) =>
+          unmet[b.id] / targetOf[b.id] - unmet[a.id] / targetOf[a.id] ||
+          a.date.localeCompare(b.date));
+        const pick = cands.find((e) => e.id !== prev) || cands[0];
+
+        const nextBusy = busy.filter((b) => b[0] - BUFFER > t).map((b) => b[0] - BUFFER);
+        const limit = Math.min(dayEnd, ...nextBusy);
+        const len = floor15(Math.min(s.blockLen, unmet[pick.id], cap - used, limit - t));
+
+        if (len < Math.min(30, unmet[pick.id])) {
+          if (limit >= dayEnd) break;
+          const blocker = busy.filter((b) => b[0] - BUFFER === limit).sort((a, b) => b[1] - a[1])[0];
+          t = ceil15(blocker[1] + BUFFER);
+          continue;
+        }
+
+        blocks.push({ examId: pick.id, date: dateKey(d), start: t, end: t + len });
+        unmet[pick.id] -= len;
+        remaining[pick.id] -= len;
+        used += len;
+        prev = pick.id;
+        t += len + GAP;
+      }
+    }
+    return { blocks, remaining, exams };
+  }
+
+  /* ================= Results ================= */
+  let currentPlan = null;
+
+  function renderResults() {
+    currentPlan = buildPlan();
+    const { blocks, remaining, exams } = currentPlan;
+    const hasPlan = exams.length > 0;
+    $("plan-empty").hidden = hasPlan;
+    $("plan-area").hidden = !hasPlan;
+    if (!hasPlan) return;
+
+    // Summary cards
+    const summary = $("summary");
+    summary.replaceChildren();
+    const warnings = $("warnings");
+    warnings.replaceChildren();
+    if (currentPlan.badWindow) warnings.append(el("p", "", "Your latest study time needs to be after your earliest study time."));
+
+    [...exams].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).forEach((e) => {
+      const want = Math.round(e.hours * 60);
+      const got = want - remaining[e.id];
+      const card = el("div", "summary-card");
+      card.style.borderLeftColor = e.color;
+      card.append(
+        el("strong", "", e.subject + " " + e.type),
+        el("div", "", fmtDate(parseKey(e.date)) + " at " + fmtTime(toMin(e.start))),
+        el("div", "", fmtHours(got) + " of " + fmtHours(want) + " scheduled")
+      );
+      const bar = el("div", "progress");
+      const fill = el("span");
+      fill.style.width = Math.min(100, (got / want) * 100) + "%";
+      bar.append(fill);
+      card.append(bar);
+      summary.append(card);
+
+      if (remaining[e.id] > 0) {
+        const daysLeft = daysBetween(new Date(), parseKey(e.date));
+        const msg = daysLeft <= 0
+          ? `${e.subject} is today, so there's no time left to schedule study sessions for it.`
+          : `Only ${fmtHours(got)} of the ${fmtHours(want)} for ${e.subject} fit in your schedule. Try raising "Most study time per day," widening your study hours, or lowering the hours for this exam.`;
+        warnings.append(el("p", "", msg));
+      }
+    });
+
+    // Legend
+    const legend = $("legend");
+    legend.replaceChildren();
+    const addLegend = (label, bg, border) => {
+      const s = el("span"); const i = el("i"); i.style.background = bg; if (border) i.style.border = border;
+      s.append(i, document.createTextNode(label)); legend.append(s);
+    };
+    addLegend("Class", "#9FADB6");
+    addLegend("Event", "#E5EDF0", "1px dashed rgba(0,0,0,0.5)");
+    addLegend("Exam", "#fff", "2px solid #000");
+    exams.forEach((e) => addLegend("Study: " + e.subject, e.color));
+
+    renderCalendar(blocks);
+  }
+
+  function renderCalendar(blocks) {
+    const cal = $("calendar");
+    cal.replaceChildren();
+    const today = startOfDay(new Date());
+    const monday = addDays(today, weekOffset * 7); // rolling 7 days starting today
+    const days = [...Array(7)].map((_, i) => addDays(monday, i));
+    const sunday = days[6];
+    $("week-label").textContent = (weekOffset === 0 ? "Next 7 days: " : "") + MONTHS[monday.getMonth()] + " " + monday.getDate() +
+      " – " + MONTHS[sunday.getMonth()] + " " + sunday.getDate();
+
+    // Visible hours
+    let minM = toMin(state.settings.studyStart), maxM = toMin(state.settings.studyEnd);
+    const items = [];
+    days.forEach((d, i) => {
+      const key = dateKey(d);
+      state.commitments.forEach((c) => {
+        if (occursOn(c, d)) items.push({ day: i, start: toMin(c.start), end: toMin(c.end), cls: c.type, title: c.name });
+      });
+      state.exams.forEach((e) => {
+        if (e.date === key) items.push({ day: i, start: toMin(e.start), end: toMin(e.start) + e.length, cls: "exam", title: e.subject + " " + e.type.toUpperCase() });
+      });
+      blocks.filter((b) => b.date === key).forEach((b) => {
+        const e = state.exams.find((x) => x.id === b.examId);
+        items.push({ day: i, start: b.start, end: b.end, cls: "study", title: "Study " + e.subject, color: e.color });
+      });
+    });
+    items.forEach((it) => { minM = Math.min(minM, it.start); maxM = Math.max(maxM, it.end); });
+    const startH = Math.max(0, Math.floor(minM / 60)), endH = Math.min(24, Math.ceil(maxM / 60));
+    const PPH = 60; // pixels per hour
+    const height = (endH - startH) * PPH;
+
+    // Header row
+    cal.append(el("div", "cal-head", ""));
+    days.forEach((d) => {
+      const h = el("div", "cal-head" + (daysBetween(today, d) === 0 ? " today" : ""), DAY_NAMES[d.getDay()]);
+      h.append(el("small", "", MONTHS[d.getMonth()] + " " + d.getDate()));
+      cal.append(h);
+    });
+
+    // Time column
+    const times = el("div", "cal-times");
+    times.style.height = height + "px";
+    for (let h = startH; h < endH; h++) {
+      const lbl = el("div", "", fmtTime(h * 60));
+      lbl.style.top = (h - startH) * PPH + (h === startH ? 8 : 0) + "px";
+      times.append(lbl);
+    }
+    cal.append(times);
+
+    // Day columns
+    days.forEach((d, i) => {
+      const col = el("div", "cal-day" + (daysBetween(today, d) === 0 ? " today" : ""));
+      col.style.height = height + "px";
+      col.style.backgroundSize = "100% " + PPH + "px";
+      const dayItems = items.filter((it) => it.day === i).sort((a, b) => a.start - b.start || b.end - a.end);
+      // place overlapping items side by side
+      const laneEnds = [];
+      dayItems.forEach((it) => {
+        let lane = laneEnds.findIndex((end) => end <= it.start);
+        if (lane === -1) { lane = laneEnds.length; laneEnds.push(0); }
+        laneEnds[lane] = it.end; it.lane = lane;
+      });
+      dayItems.forEach((it) => {
+        const overlapping = dayItems.filter((o) => o.start < it.end && o.end > it.start);
+        it.lanes = Math.max(...overlapping.map((o) => o.lane)) + 1;
+      });
+      dayItems.forEach((it) => {
+        const box = el("div", "cal-item " + it.cls + ((it.end - it.start) < 50 ? " compact" : ""));
+        box.style.top = ((it.start - startH * 60) / 60) * PPH + "px";
+        box.style.height = Math.max(18, ((it.end - it.start) / 60) * PPH - 2) + "px";
+        if (it.lanes > 1) {
+          box.style.left = "calc(" + (it.lane / it.lanes) * 100 + "% + 2px)";
+          box.style.right = "auto";
+          box.style.width = "calc(" + 100 / it.lanes + "% - 4px)";
+        }
+        if (it.color) box.style.background = it.color;
+        box.title = it.title + ", " + fmtTime(it.start) + "–" + fmtTime(it.end);
+        box.append(el("b", "", it.title), document.createTextNode(fmtTime(it.start) + "–" + fmtTime(it.end)));
+        col.append(box);
+      });
+      cal.append(col);
+    });
+  }
+
+  /* ================= Calendar file export ================= */
+  function downloadICS() {
+    if (!currentPlan) return;
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    const esc = (s) => s.replace(/[\\;,]/g, (m) => "\\" + m);
+    const dt = (key, min) => key.replace(/-/g, "") + "T" + pad(Math.floor(min / 60)) + pad(min % 60) + "00";
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Sarah Kingsley//BMIS Study Planner//EN", "CALSCALE:GREGORIAN"];
+    const add = (key, s, e, title) => lines.push("BEGIN:VEVENT", "UID:" + uid() + "@study-planner", "DTSTAMP:" + stamp,
+      "DTSTART:" + dt(key, s), "DTEND:" + dt(key, e), "SUMMARY:" + esc(title), "END:VEVENT");
+    currentPlan.blocks.forEach((b) => {
+      const e = state.exams.find((x) => x.id === b.examId);
+      add(b.date, b.start, b.end, "Study: " + e.subject + " (" + e.type + ")");
+    });
+    currentPlan.exams.forEach((e) => add(e.date, toMin(e.start), toMin(e.start) + e.length, e.subject + " " + e.type));
+    lines.push("END:VCALENDAR");
+    const blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "study-plan.ics";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  /* ================= Example data ================= */
+  function loadExample() {
+    const today = startOfDay(new Date());
+    const inDays = (n) => dateKey(addDays(today, n));
+    state.commitments = [
+      { id: uid(), name: "BMIS 250", type: "class", repeat: "weekly", days: [1, 3, 5], date: "", start: "09:00", end: "10:15" },
+      { id: uid(), name: "English 101", type: "class", repeat: "weekly", days: [2, 4], date: "", start: "11:00", end: "12:20" },
+      { id: uid(), name: "Biology 110", type: "class", repeat: "weekly", days: [1, 3], date: "", start: "13:30", end: "14:45" },
+      { id: uid(), name: "Work shift", type: "event", repeat: "weekly", days: [2, 6], date: "", start: "16:00", end: "20:00" },
+      { id: uid(), name: "Club meeting", type: "event", repeat: "once", days: [], date: inDays(2), start: "20:15", end: "21:30" }
+    ];
+    state.exams = [
+      { id: uid(), subject: "Biology", type: "Final", date: inDays(5), start: "13:00", length: 120, hours: 8, color: SUBJECT_COLORS[0] },
+      { id: uid(), subject: "BMIS", type: "Final", date: inDays(7), start: "13:00", length: 120, hours: 6, color: SUBJECT_COLORS[1] },
+      { id: uid(), subject: "English", type: "Essay", date: inDays(9), start: "09:00", length: 90, hours: 5, color: SUBJECT_COLORS[2] }
+    ];
+    weekOffset = 0;
+    update();
+  }
+
+  /* ================= Wiring ================= */
+  function update() {
+    save();
+    renderLists();
+    renderResults();
+  }
+
+  $("btn-view").onclick = () => $("results").scrollIntoView({ behavior: "smooth" });
+  $("btn-example").onclick = loadExample;
+  $("btn-clear").onclick = () => {
+    state = { commitments: [], exams: [], settings: { ...defaultSettings } };
+    ["s-start", "s-end", "s-block", "s-max", "s-subj"].forEach((id) => {
+      const key = { "s-start": "studyStart", "s-end": "studyEnd", "s-block": "blockLen", "s-max": "maxPerDay", "s-subj": "maxSubject" }[id];
+      $(id).value = defaultSettings[key];
+    });
+    $("s-max-out").textContent = fmtHours(defaultSettings.maxPerDay * 60);
+    $("s-subj-out").textContent = fmtHours(defaultSettings.maxSubject * 60);
+    weekOffset = 0;
+    update();
+  };
+  $("wk-prev").onclick = () => { weekOffset--; renderResults(); };
+  $("wk-next").onclick = () => { weekOffset++; renderResults(); };
+  $("wk-today").onclick = () => { weekOffset = 0; renderResults(); };
+  $("btn-ics").onclick = downloadICS;
+
+  load();
+  bindSetting("s-start", "studyStart", false);
+  bindSetting("s-end", "studyEnd", false);
+  bindSetting("s-block", "blockLen", true);
+  bindSetting("s-max", "maxPerDay", true, "s-max-out");
+  bindSetting("s-subj", "maxSubject", true, "s-subj-out");
+  $("e-date").min = dateKey(new Date());
+  syncRepeatFields();
+  update();
+})();
