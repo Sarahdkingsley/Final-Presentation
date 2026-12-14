@@ -197,9 +197,12 @@
             <button type="button" class="btn secondary small" id="wk-prev">&larr; Prev week</button>
             <button type="button" class="btn secondary small" id="wk-today">This week</button>
             <button type="button" class="btn secondary small" id="wk-next">Next week &rarr;</button>
+            <button type="button" class="btn secondary small" id="btn-reset-moves" hidden>Undo my moves</button>
             <button type="button" class="btn small" id="btn-ics">Add to my calendar (.ics)</button>
           </div>
         </div>
+        <p class="drag-tip"><strong>Tip:</strong> Don't like a time? Drag any study session to a different time or day. Moved sessions stay where you put them, and the rest of your plan rearranges around them.</p>
+        <p class="drag-msg" id="drag-msg" role="status" aria-live="polite"></p>
         <div class="legend" id="legend"></div>
         <div class="cal-scroll"><div class="calendar" id="calendar"></div></div>
       </div>

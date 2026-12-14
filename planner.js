@@ -70,14 +70,14 @@
   /* ================= State ================= */
   const STORE_KEY = "bmisStudyPlanner.v1";
   const defaultSettings = { studyStart: "08:00", studyEnd: "22:00", blockLen: 60, maxPerDay: 4, maxSubject: 2 };
-  let state = { commitments: [], exams: [], settings: { ...defaultSettings } };
+  let state = { commitments: [], exams: [], pinned: [], settings: { ...defaultSettings } };
   let weekOffset = 0;
 
   function load() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY));
       if (saved && Array.isArray(saved.exams)) {
-        state = { commitments: saved.commitments || [], exams: saved.exams, settings: { ...defaultSettings, ...saved.settings } };
+        state = { commitments: saved.commitments || [], exams: saved.exams, pinned: saved.pinned || [], settings: { ...defaultSettings, ...saved.settings } };
       }
     } catch (e) { /* storage unavailable – start fresh */ }
   }
@@ -199,7 +199,7 @@
       const rm = el("button", "remove", "×");
       rm.type = "button";
       rm.setAttribute("aria-label", "Remove " + e.subject);
-      rm.onclick = () => { state.exams = state.exams.filter((x) => x.id !== e.id); update(); };
+      rm.onclick = () => { state.exams = state.exams.filter((x) => x.id !== e.id); state.pinned = state.pinned.filter((p) => p.examId !== e.id); update(); };
       li.append(info, rm);
       xl.append(li);
     });
@@ -236,6 +236,13 @@
     const blocks = [];
     if (!exams.length) return { blocks, remaining, exams };
 
+    // Sessions the student dragged into place stay put and count toward their hours.
+    const pins = state.pinned.filter((p) => exams.some((e) => e.id === p.examId));
+    pins.forEach((p) => {
+      remaining[p.examId] -= p.end - p.start;
+      blocks.push({ ...p, pinned: true });
+    });
+
     const lastExam = exams.reduce((m, e) => (parseKey(e.date) > m ? parseKey(e.date) : m), today);
     const dayStart = toMin(s.studyStart), dayEnd = toMin(s.studyEnd);
     if (dayEnd <= dayStart) return { blocks, remaining, exams, badWindow: true };
@@ -245,6 +252,8 @@
       if (!active.length) continue;
 
       const busy = busyFor(d);
+      const dayPins = pins.filter((p) => p.date === dateKey(d));
+      dayPins.forEach((p) => busy.push([p.start, p.end]));
       if (daysBetween(today, d) === 0) busy.push([0, ceil15(now.getHours() * 60 + now.getMinutes()) + 5]);
 
       const unmet = {};
@@ -257,7 +266,7 @@
       const targetOf = { ...unmet };
 
       const cap = s.maxPerDay * 60;
-      let used = 0, t = dayStart, prev = null, guard = 0;
+      let used = dayPins.reduce((sum, p) => sum + (p.end - p.start), 0), t = dayStart, prev = null, guard = 0;
       while (t + 15 <= dayEnd && used < cap && guard++ < 500) {
         const inside = busy.find((b) => t >= b[0] - BUFFER && t < b[1] + BUFFER);
         if (inside) { t = ceil15(inside[1] + BUFFER); continue; }
@@ -311,7 +320,7 @@
 
     [...exams].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).forEach((e) => {
       const want = Math.round(e.hours * 60);
-      const got = want - remaining[e.id];
+      const got = want - Math.max(0, remaining[e.id]);
       const card = el("div", "summary-card");
       card.style.borderLeftColor = e.color;
       card.append(
@@ -373,13 +382,15 @@
       });
       blocks.filter((b) => b.date === key).forEach((b) => {
         const e = state.exams.find((x) => x.id === b.examId);
-        items.push({ day: i, start: b.start, end: b.end, cls: "study", title: "Study " + e.subject, color: e.color });
+        items.push({ day: i, start: b.start, end: b.end, cls: "study" + (b.pinned ? " pinned" : ""), title: "Study " + e.subject, color: e.color, block: b });
       });
     });
     items.forEach((it) => { minM = Math.min(minM, it.start); maxM = Math.max(maxM, it.end); });
     const startH = Math.max(0, Math.floor(minM / 60)), endH = Math.min(24, Math.ceil(maxM / 60));
     const PPH = 60; // pixels per hour
     const height = (endH - startH) * PPH;
+    calCtx = { cols: [], days, startH, endH, PPH };
+    $("btn-reset-moves").hidden = !state.pinned.length;
 
     // Header row
     cal.append(el("div", "cal-head", ""));
@@ -428,11 +439,123 @@
         if (it.color) box.style.background = it.color;
         box.title = it.title + ", " + fmtTime(it.start) + "–" + fmtTime(it.end);
         box.append(el("b", "", it.title), document.createTextNode(fmtTime(it.start) + "–" + fmtTime(it.end)));
+        if (it.block) {
+          box.tabIndex = 0;
+          box._block = it.block;
+          box.setAttribute("aria-label", it.title + ", " + fmtTime(it.start) + " to " + fmtTime(it.end) + ". Drag to move.");
+          box.addEventListener("pointerdown", (ev) => startDrag(ev, box, it.block));
+        }
         col.append(box);
       });
       cal.append(col);
+      calCtx.cols.push(col);
     });
   }
+
+  /* ================= Drag & drop study sessions ================= */
+  let calCtx = { cols: [], days: [], startH: 8, endH: 22, PPH: 60 };
+  let msgTimer = null;
+
+  function showMsg(text, isError) {
+    const m = $("drag-msg");
+    m.textContent = text;
+    m.className = "drag-msg" + (isError ? " error" : "");
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => (m.textContent = ""), 6000);
+  }
+
+  // Can this study session go at target {date, start, end}?
+  function checkPlacement(block, target) {
+    const exam = state.exams.find((e) => e.id === block.examId);
+    const day = parseKey(target.date);
+    const now = new Date();
+    if (day < startOfDay(now) || (daysBetween(now, day) === 0 && target.start < now.getHours() * 60 + now.getMinutes()))
+      return "That time has already passed.";
+    if (target.date > exam.date || (target.date === exam.date && target.end > toMin(exam.start)))
+      return "Study sessions for " + exam.subject + " need to be before the exam.";
+    for (const c of state.commitments) {
+      if (occursOn(c, day) && target.start < toMin(c.end) && target.end > toMin(c.start)) return "That overlaps with " + c.name + ".";
+    }
+    for (const e of state.exams) {
+      if (e.date === target.date && target.start < toMin(e.start) + e.length && target.end > toMin(e.start))
+        return "That overlaps with your " + e.subject + " " + e.type.toLowerCase() + ".";
+    }
+    for (const p of state.pinned) {
+      if (p.id !== block.id && p.date === target.date && target.start < p.end && target.end > p.start)
+        return "That overlaps with another session you moved.";
+    }
+    return "";
+  }
+
+  function startDrag(ev, box, block) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    ev.preventDefault();
+    const len = block.end - block.start;
+    const grabOffset = ev.clientY - box.getBoundingClientRect().top;
+    const startX = ev.clientX, startY = ev.clientY;
+    let target = null, moved = false;
+    const timeText = box.lastChild;
+
+    const onMove = (e) => {
+      if (!moved && Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) < 5) return;
+      moved = true;
+      box.classList.add("dragging");
+      const col = calCtx.cols.find((c) => { const r = c.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+      if (!col) return;
+      const r = col.getBoundingClientRect();
+      let start = calCtx.startH * 60 + ((e.clientY - grabOffset - r.top) / calCtx.PPH) * 60;
+      start = Math.round(start / 15) * 15;
+      start = Math.max(calCtx.startH * 60, Math.min(start, calCtx.endH * 60 - len));
+      if (box.parentNode !== col) col.append(box);
+      box.style.top = ((start - calCtx.startH * 60) / 60) * calCtx.PPH + "px";
+      box.style.left = "3px"; box.style.right = "3px"; box.style.width = "auto";
+      target = { date: dateKey(calCtx.days[calCtx.cols.indexOf(col)]), start, end: start + len };
+      timeText.textContent = fmtTime(target.start) + "–" + fmtTime(target.end);
+      const problem = checkPlacement(block, target);
+      box.classList.toggle("invalid", !!problem);
+      box.dataset.problem = problem;
+    };
+
+    const finish = (cancelled) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      if (cancelled || !moved || !target || (target.date === block.date && target.start === block.start)) { renderResults(); return; }
+      const problem = checkPlacement(block, target);
+      if (problem) { showMsg(problem + " The session went back to where it was.", true); renderResults(); return; }
+      const pin = block.pinned && state.pinned.find((p) => p.id === block.id);
+      if (pin) Object.assign(pin, target);
+      else state.pinned.push({ id: uid(), examId: block.examId, ...target });
+      const exam = state.exams.find((e) => e.id === block.examId);
+      showMsg("Moved " + exam.subject + " study to " + fmtDate(parseKey(target.date)) + " at " + fmtTime(target.start) + ". The rest of your plan adjusted around it.");
+      update();
+    };
+    const onUp = () => finish(false);
+    const onCancel = () => finish(true);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  }
+
+  // Keyboard support: arrow keys move a focused session by a day / 15 minutes.
+  document.addEventListener("keydown", (ev) => {
+    const box = ev.target.closest && ev.target.closest(".cal-item.study");
+    if (!box || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+    ev.preventDefault();
+    const block = box._block;
+    if (!block) return;
+    const dayShift = ev.key === "ArrowLeft" ? -1 : ev.key === "ArrowRight" ? 1 : 0;
+    const minShift = ev.key === "ArrowUp" ? -15 : ev.key === "ArrowDown" ? 15 : 0;
+    const target = { date: dateKey(addDays(parseKey(block.date), dayShift)), start: block.start + minShift, end: block.end + minShift };
+    const problem = checkPlacement(block, target);
+    if (problem) return showMsg(problem, true);
+    const pin = block.pinned && state.pinned.find((p) => p.id === block.id);
+    let id = pin ? pin.id : uid();
+    if (pin) Object.assign(pin, target); else state.pinned.push({ id, examId: block.examId, ...target });
+    update();
+    const again = [...document.querySelectorAll(".cal-item.study")].find((b) => b._block && b._block.id === id);
+    if (again) again.focus();
+  });
 
   /* ================= Calendar file export ================= */
   function downloadICS() {
@@ -470,6 +593,7 @@
       { id: uid(), name: "Work shift", type: "event", repeat: "weekly", days: [2, 6], date: "", start: "16:00", end: "20:00" },
       { id: uid(), name: "Club meeting", type: "event", repeat: "once", days: [], date: inDays(2), start: "20:15", end: "21:30" }
     ];
+    state.pinned = [];
     state.exams = [
       { id: uid(), subject: "Biology", type: "Final", date: inDays(5), start: "13:00", length: 120, hours: 8, color: SUBJECT_COLORS[0] },
       { id: uid(), subject: "BMIS", type: "Final", date: inDays(7), start: "13:00", length: 120, hours: 6, color: SUBJECT_COLORS[1] },
@@ -489,7 +613,7 @@
   $("btn-view").onclick = () => $("results").scrollIntoView({ behavior: "smooth" });
   $("btn-example").onclick = loadExample;
   $("btn-clear").onclick = () => {
-    state = { commitments: [], exams: [], settings: { ...defaultSettings } };
+    state = { commitments: [], exams: [], pinned: [], settings: { ...defaultSettings } };
     ["s-start", "s-end", "s-block", "s-max", "s-subj"].forEach((id) => {
       const key = { "s-start": "studyStart", "s-end": "studyEnd", "s-block": "blockLen", "s-max": "maxPerDay", "s-subj": "maxSubject" }[id];
       $(id).value = defaultSettings[key];
@@ -503,6 +627,7 @@
   $("wk-next").onclick = () => { weekOffset++; renderResults(); };
   $("wk-today").onclick = () => { weekOffset = 0; renderResults(); };
   $("btn-ics").onclick = downloadICS;
+  $("btn-reset-moves").onclick = () => { state.pinned = []; showMsg("Moved sessions were reset. The planner rebuilt your schedule."); update(); };
 
   load();
   bindSetting("s-start", "studyStart", false);

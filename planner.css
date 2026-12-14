@@ -274,3 +274,15 @@ input[type="range"] { width: 100%; accent-color: var(--sub-warm); }
 }
 .cal-item.compact { white-space: nowrap; text-overflow: ellipsis; padding-top: 1px; }
 .cal-item.compact b { display: inline; margin-right: 4px; }
+
+/* ---------- Drag & drop ---------- */
+.drag-tip { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.drag-msg { min-height: 1.4em; margin: 0 0 0.5rem; font-weight: 700; font-size: 0.95rem; }
+.drag-msg.error { color: #8a2b1a; }
+.cal-item.study { cursor: grab; touch-action: none; user-select: none; }
+.cal-item.study:hover { box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
+.cal-item.study:focus-visible { outline: 3px solid #000; outline-offset: 1px; }
+.cal-item.study.pinned { border: 2px solid #000; }
+.cal-item.study.pinned b::after { content: " \2022 moved"; font-family: var(--font-body); font-weight: 400; font-size: 0.7rem; }
+.cal-item.dragging { cursor: grabbing; opacity: 0.9; z-index: 10; box-shadow: 0 6px 14px rgba(0,0,0,0.3); }
+.cal-item.invalid { outline: 3px dashed #8a2b1a; opacity: 0.7; }
